@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dpp-structure-engine"
+version = "0.1.0"
+description = "Structure recognition, decomposition, similarity and structure-property engine for DPP-based conjugated polymers"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "rdkit>=2023.9",
+]
+
+[project.optional-dependencies]
+web = ["flask>=3.0"]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+dpp = "dpp_engine.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["dpp_engine*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

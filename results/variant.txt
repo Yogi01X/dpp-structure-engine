@@ -1,0 +1,9 @@
+identity: same_backbone_modified_side_chain
+shared_backbone: True
+side_chain_diffs:
+  - side chain more in target (1 vs 0): *CC(CCCCCC)CCCCCC (C=14, longest=8, branch@=[2], etherO=0)
+  - side chain more in query (2 vs 1): *CC(CCCCCC)CCCCCCCC (C=16, longest=10, branch@=[2], etherO=0)
+reasons:
+  - identical N-stripped backbone
+  - side chain present in target only: *CC(CCCCCC)CCCCCC
+SVG written to results\variant.svg

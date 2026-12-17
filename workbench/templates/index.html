@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DPP Structure Engine — Workbench</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --border:#d8dce2; --ink:#1c2733; --muted:#5c6b7a; --accent:#0b6e4f; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--ink); color:#fff; padding:14px 22px; }
+  header h1 { margin:0; font-size:18px; font-weight:600; }
+  header p { margin:4px 0 0; font-size:12px; color:#b9c4d0; }
+  main { max-width:1200px; margin:18px auto; padding:0 16px; display:grid; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:16px; }
+  h2 { margin:0 0 10px; font-size:15px; }
+  textarea, input[type=text] { width:100%; font-family:ui-monospace,Consolas,monospace; font-size:12px; padding:8px; border:1px solid var(--border); border-radius:6px; }
+  button { background:var(--accent); color:#fff; border:0; padding:8px 14px; border-radius:6px; cursor:pointer; font-size:13px; }
+  button.sec { background:#e8ebef; color:var(--ink); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--border); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; background:#e8ebef; }
+  .b-exact { background:#d4f5e3; color:#0b6e4f; }
+  .b-backbone { background:#dcecfb; color:#1c5e9e; }
+  .b-core { background:#fdf0d5; color:#8a6d1a; }
+  .b-family { background:#f3e0fa; color:#7a2f9e; }
+  .b-unresolved { background:#f5dcdc; color:#a12b2b; }
+  .muted { color:var(--muted); }
+  .mono { font-family:ui-monospace,Consolas,monospace; font-size:11px; word-break:break-all; }
+  .svgwrap { overflow:auto; border:1px solid var(--border); border-radius:6px; padding:8px; background:#fff; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:900px){ .grid2{grid-template-columns:1fr;} }
+  .tag { font-size:11px; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>DPP Structure Engine</h1>
+  <p>Structure recognition · decomposition · similarity · structure–property · evidence</p>
+</header>
+<main>
+
+  <section class="card">
+    <h2>Structure input &amp; similarity search</h2>
+    <textarea id="q-smiles" rows="2" placeholder="Paste a DPP repeat-unit or molecule SMILES, e.g. *c1ccc(C2=C3C(=O)N(CC(CC)CCCC)C(c4ccc(-c5ccc(*)s5)s4)=C3C(=O)N2CC(CC)CCCC)s1"></textarea>
+    <div class="row" style="margin-top:8px">
+      <button onclick="doSearch()">Search similar</button>
+      <button class="sec" onclick="doDecompose()">Decompose</button>
+      <span class="tag">Weights: backbone <input type="number" id="w-backbone" value="0.35" step="0.05" style="width:64px">
+        side-chain <input type="number" id="w-side" value="0.30" step="0.05" style="width:64px">
+        flanking <input type="number" id="w-flank" value="0.20" step="0.05" style="width:64px">
+        connectivity <input type="number" id="w-conn" value="0.10" step="0.05" style="width:64px">
+        func-group <input type="number" id="w-fg" value="0.05" step="0.05" style="width:64px"></span>
+    </div>
+    <div id="decomp" class="muted mono" style="margin-top:10px"></div>
+    <div id="results" style="margin-top:10px"></div>
+  </section>
+
+  <section class="card">
+    <h2>Structure comparison (atom-level difference)</h2>
+    <div class="grid2">
+      <textarea id="c-a" rows="2" placeholder="SMILES A"></textarea>
+      <textarea id="c-b" rows="2" placeholder="SMILES B"></textarea>
+    </div>
+    <div class="row" style="margin-top:8px"><button onclick="doCompare()">Compare</button></div>
+    <div id="compare-meta" style="margin-top:10px"></div>
+    <div id="compare-svg" class="svgwrap" style="margin-top:10px"></div>
+  </section>
+
+  <section class="card">
+    <h2>Property comparison &amp; paper evidence</h2>
+    <div class="row">
+      <input type="text" id="prop-id" placeholder="material_id (e.g. mat_pdpp3t_2hd)" style="max-width:420px">
+      <button onclick="doProperties()">Show properties</button>
+      <input type="text" id="ev-id" placeholder="structure_id (e.g. str_srep_pdpp3t)" style="max-width:420px">
+      <button onclick="doEvidence()">Show evidence</button>
+    </div>
+    <div id="prop-panel" style="margin-top:10px"></div>
+    <div id="evidence-panel" style="margin-top:10px"></div>
+  </section>
+
+  <section class="card">
+    <h2>Review interface <span class="tag">(all source transcriptions start as pending)</span></h2>
+    <div id="review-list"></div>
+  </section>
+
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => (s||'').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+
+async function post(url, body){ const r = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); return r.json(); }
+async function get(url){ const r = await fetch(url); return r.json(); }
+
+const levelClass = { exact_repeat_unit:'b-exact', same_backbone_modified_side_chain:'b-backbone', same_dpp_core_different_comonomer:'b-core', related_dpp_family:'b-family', unresolved:'b-unresolved' };
+
+function weights(){ return {
+  backbone: parseFloat($('w-backbone').value)||0.35,
+  side_chain: parseFloat($('w-side').value)||0.30,
+  flanking: parseFloat($('w-flank').value)||0.20,
+  connectivity: parseFloat($('w-conn').value)||0.10,
+  functional_group: parseFloat($('w-fg').value)||0.05 };
+}
+
+async function doSearch(){
+  const r = await post('/api/search', {smiles: $('q-smiles').value, weights: weights(), top_k: 15});
+  if(r.error){ $('results').innerHTML = `<div class="badge b-unresolved">${esc(r.error)}</div>`; return; }
+  const rows = r.results.map((x,i)=>`
+    <tr>
+      <td>${i+1}</td>
+      <td><b>${esc(x.name||x.structure_id)}</b><br><span class="tag">${esc(x.structure_id||'')}</span></td>
+      <td><span class="badge ${levelClass[x.identity_level]||''}">${esc(x.identity_level)}</span></td>
+      <td>${x.score.toFixed(3)}</td>
+      <td class="mono">${Object.entries(x.components||{}).map(([k,v])=>`${k}:${v}`).join('<br>')}</td>
+      <td class="muted">${(x.reasons||[]).slice(0,3).map(esc).join('<br>')}</td>
+      <td><button class="sec" onclick="$('prop-id').value='${esc(x.material_id||'')}';doProperties()">props</button>
+          <button class="sec" onclick="$('ev-id').value='${esc(x.structure_id||'')}';doEvidence()">evidence</button></td>
+    </tr>`).join('');
+  $('results').innerHTML = `<table><tr><th>#</th><th>structure</th><th>identity</th><th>score</th><th>components</th><th>why similar</th><th></th></tr>${rows}</table>`;
+}
+
+async function doDecompose(){
+  const r = await post('/api/decompose', {smiles: $('q-smiles').value});
+  if(r.error){ $('decomp').textContent = r.error; return; }
+  const sc = (r.n_side_chains||[]).map(c=>`  DPP#${c.dpp_index}: A=${c.A||'—'}  B=${c.B||'—'}`).join('\n');
+  $('decomp').textContent =
+    `canonical: ${r.canonical}\nbackbone: ${r.backbone}\nDPP cores: ${r.n_dpp_cores}\nflanking: ${(r.flanking_units||[]).join(', ')}\narchitecture: ${r.architecture}\nsymmetry: ${r.repeat_symmetry}\nN-side chains:\n${sc}`;
+}
+
+async function doCompare(){
+  const r = await post('/api/compare', {smiles_a: $('c-a').value, smiles_b: $('c-b').value});
+  if(r.error){ $('compare-meta').textContent = r.error; return; }
+  $('compare-meta').innerHTML = `<b>${esc(r.identity_level)}</b> · shared_backbone=${r.shared_backbone}<br>${(r.side_chain_diffs||[]).map(esc).join('<br>')}`;
+  $('compare-svg').innerHTML = r.svg || '';
+}
+
+async function doProperties(){
+  const id = $('prop-id').value.trim();
+  const r = await get('/api/properties/'+encodeURIComponent(id));
+  if(r.error){ $('prop-panel').textContent = r.error; return; }
+  const rows = Object.entries(r.properties||{}).map(([p,vals])=>`
+    <tr><td><b>${esc(p)}</b></td><td>${vals.map(v=>`${v.value} ${esc(v.unit||'')}`+(v.temperature_K?` @${v.temperature_K}K`:'' )+(v.dopant?` <span class='tag'>${esc(JSON.stringify(v.dopant))}</span>`:'')).join('<br>')}</td></tr>`).join('');
+  $('prop-panel').innerHTML = `<table><tr><th>property</th><th>values</th></tr>${rows}</table>`;
+}
+
+async function doEvidence(){
+  const id = $('ev-id').value.trim();
+  const r = await get('/api/evidence/'+encodeURIComponent(id));
+  if(r.error){ $('evidence-panel').textContent = r.error; return; }
+  const p = r.provenance||{};
+  $('evidence-panel').innerHTML = `<div class="mono">DOI: ${esc(r.doi||'—')}<br>figure: ${esc(p.figure||'—')} · page: ${esc(p.pdf_page||'—')}<br>crop: ${esc(p.original_crop||'—')}<br>review: ${esc(JSON.stringify(r.review||'pending'))}</div>`;
+}
+
+async function loadReviews(){
+  const r = await get('/api/structures');
+  $('review-list').innerHTML = `<table><tr><th>structure</th><th>backbone (first 60)</th><th>review</th><th>action</th></tr>` +
+    r.map(s=>`<tr>
+      <td><b>${esc(s.name||s.structure_id)}</b><br><span class="tag">${esc(s.structure_id)}</span></td>
+      <td class="mono">${esc((s.backbone||'').slice(0,60))}</td>
+      <td><span class="badge">${esc((s.review&&s.review.action)||'pending')}</span></td>
+      <td>
+        <button class="sec" onclick="doReview('${esc(s.structure_id)}','confirm')">confirm</button>
+        <button class="sec" onclick="doReview('${esc(s.structure_id)}','correct')">correct</button>
+        <button class="sec" onclick="doReview('${esc(s.structure_id)}','reject')">reject</button>
+      </td></tr>`).join('') + `</table>`;
+}
+
+async function doReview(sid, action){
+  const note = prompt('Optional note / corrected SMILES:');
+  const body = {structure_id: sid, action};
+  if(action==='correct'){ body.corrected_smiles = note || ''; } else { body.note = note || ''; }
+  await post('/api/review', body);
+  loadReviews();
+}
+
+loadReviews();
+</script>
+</body>
+</html>

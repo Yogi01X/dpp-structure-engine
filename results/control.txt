@@ -1,0 +1,6 @@
+identity: exact_repeat_unit
+shared_backbone: True
+side_chain_diffs:
+reasons:
+  - identical canonical repeat-unit graph
+SVG written to results\control.svg
